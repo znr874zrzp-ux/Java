@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>JavaScript 零基础冒险岛 · Web Worker 安全沙箱版</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    body {
+      background-color: #161b22;
+      color: #e2e8f0;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      min-height: 100vh;
+      padding: 12px;
+    }
+    @media (min-width: 640px) {
+      body { align-items: center; padding: 24px; }
+    }
+    .game-container {
+      background-color: #21262d;
+      width: 100%;
+      max-width: 720px;
+      border-radius: 16px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+      border: 1px solid #30363d;
+    }
+    .header {
+      background: linear-gradient(135deg, #3a3114 0%, #241f0c 100%);
+      border-bottom: 1px solid rgba(247, 223, 30, 0.25);
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .header h1 {
+      font-size: 1.08rem;
+      color: #f7df1e;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .status-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      font-weight: bold;
+    }
+    .badge, .icon-btn {
+      background: rgba(0, 0, 0, 0.36);
+      padding: 5px 10px;
+      border-radius: 20px;
+      color: #fff;
+      border: none;
+      white-space: nowrap;
+    }
+    .icon-btn { cursor: pointer; font-size: 0.84rem; transition: background 0.15s; }
+    .icon-btn:hover { background: rgba(0, 0, 0, 0.56); }
+    .icon-btn.review-active {
+      background-color: #da3633;
+      color: #fff;
+      box-shadow: 0 0 8px rgba(218, 54, 51, 0.5);
+    }
+
+    .chapter-bar {
+      background-color: #161b22;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      border-bottom: 1px solid #30363d;
+    }
+    .chapter-select {
+      flex: 1;
+      min-width: 190px;
+      background-color: #21262d;
+      color: #e2e8f0;
+      border: 1px solid #30363d;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+    .progress-track { width: 100%; height: 5px; background-color: #0d1117; }
+    .progress-fill { height: 100%; background-color: #f7df1e; width: 0%; transition: width 0.35s ease; }
+
+    /* 按章节分组的关卡地图抽屉 */
+    .map-drawer {
+      display: none;
+      background-color: #161b22;
+      padding: 14px 16px;
+      border-bottom: 1px solid #30363d;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+    .map-chapter-block { margin-bottom: 14px; }
+    .map-chapter-title {
+      font-size: 0.82rem;
+      color: #8b949e;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .map-grid {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 6px;
+    }
+    @media (max-width: 480px) {
+      .map-grid { grid-template-columns: repeat(5, 1fr); }
+    }
+    .map-node {
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #8b949e;
+      border-radius: 6px;
+      padding: 6px 0;
+      font-size: 0.8rem;
+      text-align: center;
+      cursor: pointer;
+    }
+    .map-node.solved { background: rgba(46, 160, 67, 0.2); border-color: #2ea043; color: #7ee787; }
+    .map-node.wrong { background: rgba(248, 81, 73, 0.18); border-color: #f85149; color: #ff7b72; }
+    .map-node.active { border-color: #f7df1e; color: #f7df1e; font-weight: bold; }
+
+    .review-banner {
+      display: none;
+      background-color: rgba(248, 81, 73, 0.15);
+      border-bottom: 1px solid #f85149;
+      color: #ff7b72;
+      padding: 8px 16px;
+      font-size: 0.85rem;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .content { padding: 18px; }
+    .chapter-tag {
+      display: inline-block;
+      font-size: 0.78rem;
+      color: #f7df1e;
+      background: rgba(247, 223, 30, 0.12);
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-bottom: 6px;
+    }
+    .level-title { font-size: 1.12rem; color: #58a6ff; margin-bottom: 10px; line-height: 1.4; }
+    .story-box {
+      background-color: #161b22;
+      border-left: 4px solid #f7df1e;
+      padding: 11px 14px;
+      border-radius: 6px;
+      margin-bottom: 14px;
+      line-height: 1.55;
+      font-size: 0.93rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .story-box:hover { background-color: #1c222b; }
+    .replay-voice-btn {
+      background: rgba(88, 166, 255, 0.15);
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      color: #58a6ff;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.78rem;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .replay-voice-btn:hover { background: rgba(88, 166, 255, 0.28); }
+    .mode-active-btn {
+      background: rgba(247, 223, 30, 0.2);
+      border-color: #f7df1e;
+      color: #f7df1e;
+    }
+    .title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .title-row .level-title { margin-bottom: 0; }
+
+    /* 代码框顶部工具条与编辑区 */
+    .code-wrapper {
+      background-color: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      overflow: hidden;
+    }
+    .code-toolbar {
+      background-color: #161b22;
+      border-bottom: 1px solid #30363d;
+      padding: 6px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      color: #8b949e;
+    }
+    .code-toolbar-actions { display: flex; gap: 6px; }
+    .code-editor {
+      padding: 14px;
+      font-family: "Fira Code", Consolas, Monaco, monospace;
+      font-size: 0.95rem;
+      color: #c9d1d9;
+      line-height: 1.85;
+      overflow-x: auto;
+      white-space: pre;
+    }
+    .free-code-textarea {
+      width: 100%;
+      min-height: 135px;
+      background-color: #0d1117;
+      color: #e6edf3;
+      border: none;
+      padding: 14px;
+      font-family: "Fira Code", Consolas, Monaco, monospace;
+      font-size: 0.95rem;
+      line-height: 1.65;
+      resize: vertical;
+      outline: none;
+      display: none;
+      tab-size: 2;
+    }
+    .free-code-textarea:focus { box-shadow: inset 0 0 0 1px #f7df1e; }
+
+    .choices-wrapper {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .choices-wrapper .quick-keys { margin-bottom: 0; flex: 1; }
+    .code-input {
+      background-color: #161b22;
+      border: 2px solid #58a6ff;
+      border-radius: 6px;
+      color: #f7df1e;
+      font-family: inherit;
+      font-size: 15px;
+      padding: 2px 6px;
+      width: 145px;
+      outline: none;
+      text-align: center;
+      vertical-align: middle;
+    }
+    .code-input:focus { border-color: #f7df1e; box-shadow: 0 0 8px rgba(247, 223, 30, 0.3); }
+
+    .quick-keys { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .key-chip {
+      background-color: #161b22;
+      border: 1px solid #30363d;
+      color: #f7df1e;
+      font-family: "Fira Code", Consolas, Monaco, monospace;
+      font-size: 0.88rem;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      min-height: 34px;
+    }
+    .key-chip:active { background-color: #f7df1e; color: #161b22; }
+    .hint-text {
+      font-size: 0.86rem;
+      color: #8b949e;
+      margin-bottom: 14px;
+      line-height: 1.5;
+      cursor: pointer;
+    }
+    .hint-text:hover { color: #c9d1d9; }
+
+    .btn-group { display: flex; gap: 10px; }
+    button.action-btn {
+      padding: 12px 16px;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.98rem;
+      font-weight: bold;
+      cursor: pointer;
+      min-height: 46px;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    button.action-btn:active { transform: scale(0.98); }
+    button.action-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-primary { background-color: #2ea043; color: white; flex: 2; }
+    .btn-primary:hover:not(:disabled) { background-color: #3fb950; }
+    .btn-secondary { background-color: #30363d; color: #e2e8f0; flex: 1; }
+    .btn-secondary:hover:not(:disabled) { background-color: #484f58; }
+
+    .terminal-box {
+      display: none;
+      background-color: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      margin-top: 14px;
+      overflow: hidden;
+      font-family: "Fira Code", Consolas, Monaco, monospace;
+    }
+    .terminal-header {
+      background-color: #161b22;
+      padding: 5px 12px;
+      font-size: 0.76rem;
+      color: #8b949e;
+      border-bottom: 1px solid #30363d;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .terminal-body { padding: 10px 14px; color: #7ee787; font-size: 0.9rem; line-height: 1.55; white-space: pre-wrap; }
+    .terminal-body.term-error { color: #ff7b72; }
+    .expected-diff {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed #30363d;
+      color: #8b949e;
+      font-size: 0.84rem;
+    }
+
+    .feedback { margin-top: 12px; padding: 12px 14px; border-radius: 8px; display: none; line-height: 1.55; font-size: 0.92rem; }
+    .feedback.success { display: block; background-color: rgba(46, 160, 67, 0.15); border: 1px solid #2ea043; color: #7ee787; }
+    .feedback.error { display: block; background-color: rgba(248, 81, 73, 0.15); border: 1px solid #f85149; color: #ff7b72; }
+
+    .loader-notice {
+      display: none;
+      background-color: rgba(210, 153, 34, 0.15);
+      border: 1px solid #d29922;
+      color: #e3b341;
+      padding: 14px;
+      border-radius: 8px;
+      margin: 16px;
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+
+<div class="game-container">
+  <div class="header">
+    <h1>🟨 JavaScript 冒险岛 · Web Worker 安全沙箱版</h1>
+    <div class="status-bar">
+      <button class="icon-btn" id="tts-toggle" onclick="toggleTTS()" title="开启/关闭语音朗读">🗣️ 朗读</button>
+      <button class="icon-btn" id="sound-toggle" onclick="toggleSound()" title="开启/关闭按键音效">🔊</button>
+      <span class="badge" id="level-indicator">0 / 0</span>
+      <span class="badge" id="solved-indicator">已通关: 0</span>
+    </div>
+  </div>
+
+  <div class="chapter-bar">
+    <select class="chapter-select" id="chapter-select" onchange="jumpChapter(this.value)"></select>
+    <button class="icon-btn" onclick="toggleMap()">🗺️ 地图</button>
+    <button class="icon-btn" id="review-btn" onclick="toggleReviewMode()" title="专项重练答错或跳过的关卡">🎯 错题(0)</button>
+    <label class="icon-btn" for="json-file-input" title="手动导入本地题库 JSON">📥 导入</label>
+    <input type="file" id="json-file-input" accept=".json" style="display:none" onchange="handleManualJson(event)">
+    <button class="icon-btn" onclick="resetProgress()" title="清空进度">🔄</button>
+  </div>
+
+  <div class="review-banner" id="review-banner">
+    <span>🎯 当前处于【错题 / 跳过专项重练模式】</span>
+    <button class="icon-btn" onclick="toggleReviewMode()">退出重练</button>
+  </div>
+
+  <div class="map-drawer" id="map-drawer"></div>
+
+  <div class="progress-track">
+    <div class="progress-fill" id="progress-bar"></div>
+  </div>
+
+  <div class="loader-notice" id="loader-notice">
+    ⚠️ 检测到你正在通过本地文件（file://）直接打开网页，浏览器安全策略阻止了自动读取同目录的 <b>levels.json</b>。<br>
+    👉 请点击上方 <b>「📥 导入」</b> 按钮手动选择 <code>levels.json</code> 文件，或在终端运行 <code>npx serve .</code> 后访问本地服务地址。
+  </div>
+
+  <div class="content" id="main-content" style="display: none;">
+    <span class="chapter-tag" id="chapter-tag">第一章</span>
+    
+    <!-- 1. 关卡标题 -->
+    <div class="title-row">
+      <h2 class="level-title" id="level-title">加载中...</h2>
+      <button type="button" class="replay-voice-btn" onclick="speakTitle()" title="朗读标题">🔁 标题</button>
+    </div>
+
+    <!-- 2. 任务剧情 -->
+    <div class="story-box" onclick="speakStoryOnly()" title="点击只读剧情">
+      <span id="story-text"></span>
+      <div style="display:flex; gap:6px; flex-shrink:0;">
+        <button type="button" class="replay-voice-btn" onclick="event.stopPropagation(); speakStoryOnly();">🔁 剧情</button>
+        <button type="button" class="replay-voice-btn" onclick="event.stopPropagation(); replayStory();" style="border-color:#f7df1e; color:#f7df1e;">🔊 全题</button>
+      </div>
+    </div>
+
+    <!-- 3. 代码编辑器 -->
+    <div class="code-wrapper">
+      <div class="code-toolbar">
+        <span id="editor-mode-label">🛡️ Web Worker 隔离沙箱（2秒死循环熔断）</span>
+        <div class="code-toolbar-actions">
+          <button type="button" class="replay-voice-btn" id="toggle-edit-btn" onclick="toggleEditMode()" title="切换为自由修改整段代码">✏️ 自由编辑</button>
+          <button type="button" class="replay-voice-btn" id="reset-code-btn" onclick="resetCurrentCode()" style="display:none;" title="恢复本题初始代码">↺ 重置代码</button>
+          <button type="button" class="replay-voice-btn" onclick="speakCodeOnly()" title="单独朗读代码">🔁 代码</button>
+        </div>
+      </div>
+      <div class="code-editor" id="code-box"></div>
+      <textarea class="free-code-textarea" id="free-code-editor" spellcheck="false" placeholder="在此自由编写或修改 JavaScript 代码，按 Ctrl+Enter 运行..."></textarea>
+    </div>
+
+    <!-- 4. 候选选项 -->
+    <div class="choices-wrapper" id="choices-wrapper">
+      <div class="quick-keys" id="quick-keys"></div>
+      <button type="button" class="replay-voice-btn" onclick="speakChoicesOnly()" title="朗读全部候选选项">🔁 选项</button>
+    </div>
+
+    <div class="hint-text" id="hint-text" onclick="speakHint()" title="点击朗读提示"></div>
+
+    <div class="btn-group">
+      <button class="action-btn btn-primary" id="submit-btn" onclick="checkAnswer()">▶ 沙箱运行并判题</button>
+      <button class="action-btn btn-secondary" id="next-btn" onclick="nextLevel()" style="display: none; flex: 2;">下一关 ➡</button>
+      <button class="action-btn btn-secondary" id="skip-btn" onclick="skipLevel()">跳过</button>
+    </div>
+
+    <div class="terminal-box" id="terminal-box">
+      <div class="terminal-header">
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span class="dot" style="background:#ff5f56"></span>
+          <span class="dot" style="background:#ffbd2e"></span>
+          <span class="dot" style="background:#27c93f"></span>
+          <span style="margin-left:4px;">Web Worker 后台沙箱控制台</span>
+        </div>
+        <span id="exec-time-badge" style="color:#7ee787;"></span>
+      </div>
+      <div class="terminal-body" id="terminal-output"></div>
+    </div>
+
+    <div class="feedback" id="feedback-box"></div>
+  </div>
+</div>
+
+<!-- 支持通过 js_levels_data.js 免服务器直接双击运行 -->
+<script src="./js_levels_data1.js"></script>
+<script src="./js_levels_data2.js"></script>
+<script src="./js_levels_data3.js"></script>
+<script src="./js_levels_data4.js"></script>
+<script src="./js_levels_data5.js"></script>
+<script src="./js_levels_data6.js"></script>
+<script src="./js_levels_data7.js"></script>
+<script src="./js_levels_data8.js"></script>
+<script src="./js_levels_data9.js"></script>
+<script src="./js_levels_data10.js"></script>
+<script>
+  let chapters = [];
+  let levels = [];
+  const STORAGE_KEY = "js_adventure_save_v1";
+  let savedData = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"currentIdx":0,"solved":[],"wrong":[]}');
+  let currentIdx = savedData.currentIdx || 0;
+  let solvedSet = new Set(savedData.solved || []);
+  let wrongSet = new Set(savedData.wrong || []);
+  let reviewMode = false;
+  let levelSolved = false;
+  let isFreeEditMode = false;
+  let isRunning = false;
+  let soundEnabled = true;
+  let ttsEnabled = true;
+
+  // ================= Web Worker 后台线程沙箱 + 2秒死循环熔断 =================
+  const WORKER_CODE = `
+    function formatLogArg(val) {
+      if (val === null) return "null";
+      if (val === undefined) return "undefined";
+      if (typeof val === "string") return val;
+      if (typeof val === "symbol" || typeof val === "function") return val.toString();
+      if (val instanceof Error) return val.name + ": " + val.message;
+      if (typeof val === "object") {
+        try { return JSON.stringify(val); } catch (e) { return String(val); }
+      }
+      return String(val);
+    }
+
+    self.onmessage = async function(e) {
+      const userCode = e.data.code;
+      const logs = [];
+      const customConsole = {
+        log: (...args) => logs.push(">>> " + args.map(formatLogArg).join(" ")),
+        info: (...args) => logs.push(">>> " + args.map(formatLogArg).join(" ")),
+        warn: (...args) => logs.push(">>> [Warn] " + args.map(formatLogArg).join(" ")),
+        error: (...args) => logs.push(">>> [Error] " + args.map(formatLogArg).join(" "))
+      };
+
+      const t0 = performance.now();
+      try {
+        const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+        const sandboxFn = new AsyncFunction(
+          "console",
+          "self",
+          "fetch",
+          "XMLHttpRequest",
+          "WebSocket",
+          "importScripts",
+          '"use strict";\\n' + userCode
+        );
+        await sandboxFn(customConsole, undefined, undefined, undefined, undefined, undefined);
+        // 等待一个宏任务周期，确保内部未 await 的 Promise.then / setTimeout(0) 也能捕获输出
+        await new Promise(r => setTimeout(r, 40));
+        const elapsed = (performance.now() - t0).toFixed(1);
+        self.postMessage({
+          success: true,
+          output: logs.join("\\n"),
+          elapsed: elapsed
+        });
+      } catch (err) {
+        const elapsed = (performance.now() - t0).toFixed(1);
+        self.postMessage({
+          success: false,
+          output: "Uncaught " + err.name + ": " + err.message,
+          elapsed: elapsed
+        });
+      }
+    };
+  `;
+
+  const workerBlob = new Blob([WORKER_CODE], { type: "application/javascript" });
+  const workerBlobUrl = URL.createObjectURL(workerBlob);
+
+  function executeUserJSAsync(userCode, timeoutMs = 2000) {
+    return new Promise((resolve) => {
+      const worker = new Worker(workerBlobUrl);
+      let settled = false;
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        worker.terminate(); // 强制秒杀死循环线程
+        resolve({
+          success: false,
+          isTimeout: true,
+          output: `TimeoutError: 代码执行超时（超过 ${timeoutMs}ms），疑似存在死循环（如 while(true)）或无限递归，沙箱已强制熔断！`,
+          elapsed: `${timeoutMs}.0`
+        });
+      }, timeoutMs);
+
+      worker.onmessage = function(e) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        worker.terminate();
+        resolve({
+          ...e.data,
+          isTimeout: false
+        });
+      };
+
+      worker.onerror = function(err) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        worker.terminate();
+        resolve({
+          success: false,
+          isTimeout: false,
+          output: `SyntaxError: ${err.message || "脚本语法解析错误"}`,
+          elapsed: "0.0"
+        });
+      };
+
+      worker.postMessage({ code: userCode });
+    });
+  }
+
+  function normalizeOutput(str) {
+    return (str || "")
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map(line => line.trim())
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  // ================= 自由编辑模式切换 =================
+  function toggleEditMode() {
+    if (!levels.length || isRunning) return;
+    playSound("click");
+    const lvl = levels[currentIdx];
+    const codeBox = document.getElementById("code-box");
+    const textarea = document.getElementById("free-code-editor");
+    const modeLabel = document.getElementById("editor-mode-label");
+    const toggleBtn = document.getElementById("toggle-edit-btn");
+    const resetBtn = document.getElementById("reset-code-btn");
+
+    isFreeEditMode = !isFreeEditMode;
+
+    if (isFreeEditMode) {
+      const fillVal = document.getElementById("user-code")?.value || "";
+      textarea.value = `${lvl.codeBefore}${fillVal}${lvl.codeAfter}`;
+      textarea.disabled = levelSolved;
+      codeBox.style.display = "none";
+      textarea.style.display = "block";
+      resetBtn.style.display = "inline-block";
+      modeLabel.textContent = "✏️ 自由编写模式（2秒死循环熔断保护已开启）";
+      toggleBtn.textContent = "🧩 切回填空";
+      toggleBtn.classList.add("mode-active-btn");
+      textarea.focus();
+    } else {
+      codeBox.style.display = "block";
+      textarea.style.display = "none";
+      resetBtn.style.display = "none";
+      modeLabel.textContent = "🛡️ Web Worker 隔离沙箱（2秒死循环熔断）";
+      toggleBtn.textContent = "✏️ 自由编辑";
+      toggleBtn.classList.remove("mode-active-btn");
+    }
+  }
+
+  function resetCurrentCode() {
+    if (!levels.length || levelSolved || isRunning) return;
+    playSound("click");
+    const lvl = levels[currentIdx];
+    const textarea = document.getElementById("free-code-editor");
+    textarea.value = `${lvl.codeBefore}${lvl.codeAfter}`;
+    textarea.focus();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const textarea = document.getElementById("free-code-editor");
+    textarea.addEventListener("keydown", function(e) {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const start = this.selectionStart;
+        const end = this.selectionEnd;
+        this.value = this.value.substring(0, start) + "  " + this.value.substring(end);
+        this.selectionStart = this.selectionEnd = start + 2;
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        if (!levelSolved && !isRunning) checkAnswer();
+        else if (levelSolved) nextLevel();
+      }
+    });
+  });
+
+  // ================= 智能语音朗读模块 =================
+  function cleanTextForTTS(text) {
+    if (!text) return "";
+    return text
+      .replace(/[\u{1F300}-\u{1F9FF}]/gu, "")
+      .replace(/===/g, " 全等于 ")
+      .replace(/!==/g, " 不全等于 ")
+      .replace(/!=/g, " 不等于 ")
+      .replace(/==/g, " 双等号 ")
+      .replace(/=>/g, " 箭头函数 ")
+      .replace(/>=/g, " 大于等于 ")
+      .replace(/<=/g, " 小于等于 ")
+      .replace(/\+=/g, " 加等于 ")
+      .replace(/-=/g, " 减等于 ")
+      .replace(/\+\+/g, " 自增 ")
+      .replace(/--/g, " 自减 ")
+      .replace(/\*\*/g, " 次方 ")
+      .replace(/&&/g, " 逻辑与 ")
+      .replace(/\|\|/g, " 逻辑或 ")
+      .replace(/\?\?/g, " 空值合并 ")
+      .replace(/\?\./g, " 可选链 ")
+      .replace(/\.\.\./g, " 展开运算符 ")
+      .replace(/\/\//g, " 双斜杠 ")
+      .replace(/=/g, " 等于 ")
+      .replace(/;/g, " 分号 ")
+      .replace(/,/g, " 英文逗号 ")
+      .replace(/\./g, " 点 ")
+      .replace(/:/g, " 英文冒号 ")
+      .replace(/'/g, " 单引号 ")
+      .replace(/"/g, " 双引号 ")
+      .replace(/`/g, " 反引号 ")
+      .replace(/\$\{/g, " 美元符左花括号 ")
+      .replace(/\(\)/g, " 括号 ")
+      .replace(/\(/g, " 左括号 ")
+      .replace(/\)/g, " 右括号 ")
+      .replace(/\[/g, " 左中括号 ")
+      .replace(/\]/g, " 右中括号 ")
+      .replace(/\{/g, " 左花括号 ")
+      .replace(/\}/g, " 右花括号 ")
+      .replace(/\*/g, " 星号 ")
+      .replace(/[>]/g, " ")
+      .replace(/\n+/g, "，换行，")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+    
+  function speakText(rawInput) {
+    if (!ttsEnabled || !("speechSynthesis" in window) || !rawInput) return;
+    window.speechSynthesis.cancel();
+
+    const segments = Array.isArray(rawInput) ? rawInput : [rawInput];
+    const voices = window.speechSynthesis.getVoices();
+    const bestVoice =
+      voices.find(v => v.lang.includes("zh-CN") && /Microsoft|Google|Tingting/.test(v.name)) ||
+      voices.find(v => v.lang.includes("zh"));
+
+    segments.forEach(seg => {
+      const clean = cleanTextForTTS(seg);
+      if (!clean) return;
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = "zh-CN";
+      utter.rate = 1.05;
+      if (bestVoice) utter.voice = bestVoice;
+      window.speechSynthesis.speak(utter);
+    });
+  }
+
+  function toggleTTS() {
+    ttsEnabled = !ttsEnabled;
+    const btn = document.getElementById("tts-toggle");
+    btn.textContent = ttsEnabled ? "🗣️ 朗读" : "🤐 静音";
+    if (!ttsEnabled && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  function speakTitle() {
+    if (!levels[currentIdx]) return;
+    speakText(levels[currentIdx].title);
+  }
+
+  function speakStoryOnly() {
+    if (!levels[currentIdx]) return;
+    speakText(levels[currentIdx].story);
+  }
+
+  function speakCodeOnly() {
+    if (!levels[currentIdx]) return;
+    const lvl = levels[currentIdx];
+    const codeFull = isFreeEditMode
+      ? document.getElementById("free-code-editor").value
+      : `${lvl.codeBefore} [此处填入代码] ${lvl.codeAfter}`;
+    speakText(`代码内容：${codeFull}`);
+  }
+
+  function speakChoicesOnly() {
+    if (!levels[currentIdx]) return;
+    const lvl = levels[currentIdx];
+    if (!lvl.choices || lvl.choices.length === 0) return;
+    const items = lvl.choices.map((c, idx) => `选项${idx + 1}：${c}`);
+    speakText(["候选答案有：", ...items]);
+  }
+
+  function replayStory() {
+    if (!levels[currentIdx]) return;
+    const lvl = levels[currentIdx];
+    const codeFull = `${lvl.codeBefore} [此处填入代码] ${lvl.codeAfter}`;
+    const queue = [
+      lvl.title,
+      lvl.story,
+      `代码题目如下：${codeFull}`
+    ];
+    if (lvl.choices && lvl.choices.length > 0) {
+      queue.push("候选答案有：");
+      lvl.choices.forEach((c, idx) => queue.push(`选项${idx + 1}：${c}`));
+    }
+    speakText(queue);
+  }
+
+  function speakHint() {
+    if (!levels[currentIdx]) return;
+    speakText(levels[currentIdx].hint);
+  }
+
+  // ================= 进度与数据初始化 =================
+  function saveProgress() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      currentIdx,
+      solved: Array.from(solvedSet),
+      wrong: Array.from(wrongSet)
+    }));
+    updateReviewBadge();
+  }
+
+  function updateReviewBadge() {
+    const btn = document.getElementById("review-btn");
+    btn.textContent = `🎯 错题(${wrongSet.size})`;
+    if (reviewMode) btn.classList.add("review-active");
+    else btn.classList.remove("review-active");
+  }
+
+  function initGameData(data) {
+    if (!data || !Array.isArray(data.levels) || data.levels.length === 0) {
+      alert("题库 JSON 格式不正确，请确保包含 levels 数组！");
+      return;
+    }
+
+    chapters = data.chapters || ["默认章节"];
+    levels = data.levels.map((item, idx) => ({
+      id: idx,
+      chapterIdx: Math.min(Math.floor(idx / 10), chapters.length - 1),
+      title: `第 ${idx + 1} 关：${item.title}`,
+      story: item.story || "",
+      codeBefore: item.codeBefore || "",
+      codeAfter: item.codeAfter || "",
+      placeholder: item.placeholder || "填入代码",
+      answer: Array.isArray(item.answer) ? item.answer : [String(item.answer)],
+      choices: Array.isArray(item.choices) ? item.choices : [],
+      output: item.output || ">>> 执行成功",
+      hint: `💡 提示：${item.hint || "仔细检查 JS 语法和大小写"}`,
+      explanation: `🎉 ${item.explanation || "回答正确！"}`
+    }));
+
+    const chapterSelect = document.getElementById("chapter-select");
+    chapterSelect.innerHTML = "";
+    chapters.forEach((ch, idx) => {
+      const opt = document.createElement("option");
+      opt.value = idx;
+      opt.textContent = ch;
+      chapterSelect.appendChild(opt);
+    });
+
+    currentIdx = Math.min(currentIdx, levels.length - 1);
+    document.getElementById("loader-notice").style.display = "none";
+    document.getElementById("main-content").style.display = "block";
+    updateReviewBadge();
+    loadLevel();
+  }
+
+  if (window.BUILTIN_JS_LEVELS_DATA) {
+    initGameData(window.BUILTIN_JS_LEVELS_DATA);
+  } else {
+    fetch("./levels.json")
+      .then(res => {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(data => initGameData(data))
+      .catch(() => {
+        document.getElementById("loader-notice").style.display = "block";
+      });
+  }
+
+  function handleManualJson(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        initGameData(parsed);
+      } catch (err) {
+        alert("JSON 文件解析失败，请检查标点符号或引号格式：\n" + err.message);
+      }
+    };
+    reader.readAsText(file, "UTF-8");
+  }
+
+  // ================= 按键音效模块 =================
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function playSound(type) {
+    if (!soundEnabled) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    const now = audioCtx.currentTime;
+
+    if (type === 'click') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      osc.start(now); osc.stop(now + 0.05);
+    } else if (type === 'success') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.setValueAtTime(659.25, now + 0.07);
+      osc.frequency.setValueAtTime(783.99, now + 0.14);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.start(now); osc.stop(now + 0.3);
+    } else if (type === 'error') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(175, now);
+      osc.frequency.linearRampToValueAtTime(125, now + 0.18);
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.start(now); osc.stop(now + 0.2);
+    }
+  }
+
+  function toggleSound() {
+    soundEnabled = !soundEnabled;
+    document.getElementById("sound-toggle").textContent = soundEnabled ? "🔊" : "🔇";
+  }
+
+  function toggleReviewMode() {
+    if (!levels.length || isRunning) return;
+    playSound('click');
+    if (!reviewMode) {
+      if (wrongSet.size === 0) {
+        alert("🎉 太棒了！当前错题本为空，没有需要重练的关卡。");
+        return;
+      }
+      reviewMode = true;
+      currentIdx = Array.from(wrongSet)[0];
+      document.getElementById("review-banner").style.display = "flex";
+    } else {
+      reviewMode = false;
+      document.getElementById("review-banner").style.display = "none";
+    }
+    updateReviewBadge();
+    loadLevel();
+  }
+
+  function toggleMap() {
+    if (!levels.length) return;
+    playSound('click');
+    const drawer = document.getElementById("map-drawer");
+    drawer.style.display = drawer.style.display === "block" ? "none" : "block";
+    if (drawer.style.display === "block") renderMapGrid();
+  }
+
+  function renderMapGrid() {
+    const drawer = document.getElementById("map-drawer");
+    drawer.innerHTML = "";
+
+    chapters.forEach((chTitle, chIdx) => {
+      const start = chIdx * 10;
+      const end = Math.min(start + 10, levels.length);
+      if (start >= levels.length) return;
+
+      const block = document.createElement("div");
+      block.className = "map-chapter-block";
+      if (chIdx === levels[currentIdx].chapterIdx) block.id = "active-map-chapter";
+
+      let chSolved = 0;
+      for (let i = start; i < end; i++) if (solvedSet.has(i)) chSolved++;
+
+      const header = document.createElement("div");
+      header.className = "map-chapter-title";
+      header.innerHTML = `<span>${chTitle}</span><span>${chSolved} / ${end - start}</span>`;
+      block.appendChild(header);
+
+      const grid = document.createElement("div");
+      grid.className = "map-grid";
+
+      for (let idx = start; idx < end; idx++) {
+        const node = document.createElement("div");
+        node.className = "map-node";
+        if (solvedSet.has(idx)) node.classList.add("solved");
+        else if (wrongSet.has(idx)) node.classList.add("wrong");
+        if (idx === currentIdx) node.classList.add("active");
+        node.textContent = idx + 1;
+        node.onclick = () => {
+          if (isRunning) return;
+          playSound('click');
+          reviewMode = false;
+          document.getElementById("review-banner").style.display = "none";
+          updateReviewBadge();
+          currentIdx = idx;
+          loadLevel();
+          drawer.style.display = "none";
+        };
+        grid.appendChild(node);
+      }
+      block.appendChild(grid);
+      drawer.appendChild(block);
+    });
+
+    const activeBlock = document.getElementById("active-map-chapter");
+    if (activeBlock) activeBlock.scrollIntoView({ block: "nearest" });
+  }
+
+  function jumpChapter(chIdx) {
+    if (!levels.length || isRunning) return;
+    playSound('click');
+    reviewMode = false;
+    document.getElementById("review-banner").style.display = "none";
+    updateReviewBadge();
+    currentIdx = Math.min(parseInt(chIdx, 10) * 10, levels.length - 1);
+    loadLevel();
+  }
+
+  function loadLevel() {
+    levelSolved = false;
+    isRunning = false;
+    const lvl = levels[currentIdx];
+    saveProgress();
+
+    document.getElementById("level-indicator").textContent = `${currentIdx + 1} / ${levels.length}`;
+    document.getElementById("solved-indicator").textContent = `已通关: ${solvedSet.size}`;
+    document.getElementById("progress-bar").style.width = `${(solvedSet.size / levels.length) * 100}%`;
+
+    document.getElementById("chapter-select").value = lvl.chapterIdx;
+    document.getElementById("chapter-tag").textContent = chapters[lvl.chapterIdx];
+    document.getElementById("level-title").textContent = lvl.title;
+    document.getElementById("story-text").textContent = lvl.story;
+    document.getElementById("hint-text").textContent = lvl.hint;
+
+    const codeBox = document.getElementById("code-box");
+    codeBox.innerHTML = "";
+    codeBox.appendChild(document.createTextNode(lvl.codeBefore));
+
+    const inputEl = document.createElement("input");
+    inputEl.type = "text";
+    inputEl.id = "user-code";
+    inputEl.className = "code-input";
+    inputEl.placeholder = lvl.placeholder;
+    inputEl.autocomplete = "off";
+    inputEl.autocorrect = "off";
+    inputEl.autocapitalize = "off";
+    inputEl.spellcheck = false;
+    inputEl.setAttribute("enterkeyhint", "go");
+    codeBox.appendChild(inputEl);
+    codeBox.appendChild(document.createTextNode(lvl.codeAfter));
+
+    const textarea = document.getElementById("free-code-editor");
+    textarea.value = `${lvl.codeBefore}${lvl.codeAfter}`;
+    textarea.disabled = false;
+    if (isFreeEditMode) {
+      codeBox.style.display = "none";
+      textarea.style.display = "block";
+    } else {
+      codeBox.style.display = "block";
+      textarea.style.display = "none";
+    }
+
+    const quickKeysBox = document.getElementById("quick-keys");
+    quickKeysBox.innerHTML = "";
+
+    // 复制一份选项数组并执行真随机洗牌（不破坏原始题库数据）
+    const shuffledChoices = [...lvl.choices];
+    for (let i = shuffledChoices.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledChoices[i], shuffledChoices[j]] = [shuffledChoices[j], shuffledChoices[i]];
+    }
+
+    shuffledChoices.forEach(choice => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "key-chip";
+      btn.textContent = choice;
+      btn.onclick = () => {
+        if (levelSolved || isRunning) return;
+        playSound('click');
+        inputEl.value = choice;
+        if (isFreeEditMode) {
+          textarea.value = `${lvl.codeBefore}${choice}${lvl.codeAfter}`;
+        }
+        speakText(`已填入：${choice}`);
+      };
+      quickKeysBox.appendChild(btn);
+    });
+
+    document.getElementById("terminal-box").style.display = "none";
+    document.getElementById("feedback-box").className = "feedback";
+    document.getElementById("feedback-box").textContent = "";
+
+    const submitBtn = document.getElementById("submit-btn");
+    submitBtn.textContent = "▶ 沙箱运行并判题";
+    submitBtn.disabled = false;
+    submitBtn.style.display = "inline-block";
+    document.getElementById("skip-btn").disabled = false;
+    document.getElementById("skip-btn").style.display = "inline-block";
+    document.getElementById("next-btn").style.display = "none";
+
+    inputEl.addEventListener("keypress", function(e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        inputEl.blur();
+        if (!levelSolved && !isRunning) checkAnswer();
+        else if (levelSolved) nextLevel();
+      }
+    });
+
+    replayStory();
+  }
+
+  function showTerminal(text, isError = false, expectedOutput = "", elapsed = "") {
+    const termOut = document.getElementById("terminal-output");
+    termOut.className = isError ? "terminal-body term-error" : "terminal-body";
+    termOut.textContent = text || "(无控制台输出)";
+
+    if (isError && expectedOutput) {
+      const diffEl = document.createElement("div");
+      diffEl.className = "expected-diff";
+      diffEl.textContent = `🎯 期望控制台输出：\n${expectedOutput}`;
+      termOut.appendChild(diffEl);
+    }
+
+    const timeBadge = document.getElementById("exec-time-badge");
+    timeBadge.textContent = elapsed ? `耗时 ${elapsed}ms` : "";
+    timeBadge.style.color = isError ? "#ff7b72" : "#7ee787";
+    document.getElementById("terminal-box").style.display = "block";
+  }
+
+  async function checkAnswer() {
+    if (levelSolved || isRunning) return;
+    const lvl = levels[currentIdx];
+    const feedback = document.getElementById("feedback-box");
+    const inputEl = document.getElementById("user-code");
+    const textarea = document.getElementById("free-code-editor");
+    const submitBtn = document.getElementById("submit-btn");
+    const skipBtn = document.getElementById("skip-btn");
+
+    let fullCode = "";
+    let fillVal = "";
+
+    if (isFreeEditMode) {
+      fullCode = textarea.value;
+    } else {
+      fillVal = inputEl.value.trim();
+      fullCode = `${lvl.codeBefore}${fillVal}${lvl.codeAfter}`;
+    }
+
+    // 锁定运行状态，防止重复提交
+    isRunning = true;
+    submitBtn.disabled = true;
+    skipBtn.disabled = true;
+    submitBtn.textContent = "⏳ 沙箱运行中...";
+
+    const execResult = await executeUserJSAsync(fullCode, 2000);
+
+    isRunning = false;
+    submitBtn.disabled = false;
+    skipBtn.disabled = false;
+    submitBtn.textContent = "▶ 沙箱运行并判题";
+
+    const expectedNorm = normalizeOutput(lvl.output);
+    const actualNorm = normalizeOutput(execResult.output);
+
+    let isPassed = false;
+    if (execResult.success) {
+      if (expectedNorm.startsWith(">>>")) {
+        isPassed = (actualNorm === expectedNorm);
+      } else {
+        isPassed = isFreeEditMode
+          ? lvl.answer.some(ans => fullCode.includes(ans))
+          : lvl.answer.includes(fillVal);
+      }
+    }
+
+    if (isPassed) {
+      playSound('success');
+      levelSolved = true;
+      solvedSet.add(currentIdx);
+      wrongSet.delete(currentIdx);
+      saveProgress();
+
+      document.getElementById("solved-indicator").textContent = `已通关: ${solvedSet.size}`;
+      document.getElementById("progress-bar").style.width = `${(solvedSet.size / levels.length) * 100}%`;
+
+      showTerminal(execResult.output || lvl.output, false, "", execResult.elapsed);
+      feedback.className = "feedback success";
+      feedback.textContent = lvl.explanation;
+
+      speakText(`运行通过！${lvl.explanation}`);
+
+      inputEl.disabled = true;
+      textarea.disabled = true;
+      submitBtn.style.display = "none";
+      skipBtn.style.display = "none";
+      document.getElementById("next-btn").style.display = "inline-block";
+    } else {
+      playSound('error');
+      wrongSet.add(currentIdx);
+      saveProgress();
+
+      if (execResult.isTimeout) {
+        showTerminal(execResult.output, true, lvl.output, execResult.elapsed);
+        feedback.className = "feedback error";
+        feedback.textContent = "🛑 触发死循环熔断保护（超过 2 秒未结束，已收入错题本）！请检查循环退出条件或递归终止条件。";
+        speakText("代码执行超时，疑似存在死循环，沙箱已自动熔断。");
+      } else if (!execResult.success) {
+        showTerminal(execResult.output, true, lvl.output, execResult.elapsed);
+        feedback.className = "feedback error";
+        feedback.textContent = "❌ 代码执行报错啦（已自动收入错题本）！请查看上方终端错误提示修改代码。";
+        speakText("代码执行报错啦，请查看错误提示并修改。");
+      } else {
+        showTerminal(execResult.output || "(无任何 console.log 输出)", true, lvl.output, execResult.elapsed);
+        feedback.className = "feedback error";
+        feedback.textContent = "⚠️ 代码运行成功，但输出结果与任务要求不一致（已收入错题本）！请对照下方「期望控制台输出」调整逻辑。";
+        speakText("输出结果与预期不一致，请对照期望输出调整代码。");
+      }
+    }
+  }
+
+  function skipLevel() {
+    if (levelSolved || isRunning) return;
+    playSound('click');
+    levelSolved = true;
+    wrongSet.add(currentIdx);
+    saveProgress();
+    const lvl = levels[currentIdx];
+    const feedback = document.getElementById("feedback-box");
+
+    document.getElementById("user-code").value = lvl.answer[0];
+    document.getElementById("user-code").disabled = true;
+    const textarea = document.getElementById("free-code-editor");
+    textarea.value = `${lvl.codeBefore}${lvl.answer[0]}${lvl.codeAfter}`;
+    textarea.disabled = true;
+
+    showTerminal(lvl.output, false);
+    feedback.className = "feedback error";
+    feedback.textContent = `⏭️ 已跳过（已收入错题本）。参考答案是「${lvl.answer[0]}」。${lvl.explanation}`;
+
+    speakText(`已跳过。参考答案是 ${lvl.answer[0]}。${lvl.explanation}`);
+
+    document.getElementById("submit-btn").style.display = "none";
+    document.getElementById("skip-btn").style.display = "none";
+    document.getElementById("next-btn").style.display = "inline-block";
+  }
+
+  function nextLevel() {
+    if (isRunning) return;
+    playSound('click');
+    if (reviewMode) {
+      const remaining = Array.from(wrongSet);
+      if (remaining.length === 0) {
+        reviewMode = false;
+        document.getElementById("review-banner").style.display = "none";
+        updateReviewBadge();
+        alert("🎉 恭喜！错题本里的所有关卡已全部攻克！");
+        return;
+      }
+      const nextWrong = remaining.find(id => id > currentIdx) ?? remaining[0];
+      currentIdx = nextWrong;
+      loadLevel();
+      return;
+    }
+
+    if (currentIdx < levels.length - 1) {
+      currentIdx++;
+      loadLevel();
+    } else {
+      alert(`🏆 恭喜到达终点！当前累计已独立通关 ${solvedSet.size} / ${levels.length} 关！`);
+    }
+  }
+
+  function resetProgress() {
+    if (isRunning) return;
+    if (confirm("确定要清空所有通关进度与错题记录并重新开始吗？")) {
+      localStorage.removeItem(STORAGE_KEY);
+      solvedSet.clear();
+      wrongSet.clear();
+      reviewMode = false;
+      document.getElementById("review-banner").style.display = "none";
+      updateReviewBadge();
+      currentIdx = 0;
+      if (levels.length) {
+        loadLevel();
+        if (document.getElementById("map-drawer").style.display === "block") renderMapGrid();
+      }
+    }
+  }
+</script>
+
+</body>
+</html>
